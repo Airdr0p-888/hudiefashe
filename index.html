@@ -344,6 +344,15 @@ code{font-family:var(--mono);color:var(--accent)}
     const list = bsc.length ? bsc : arr;
     return list.slice().sort((a,b)=>Number(b?.liquidity?.usd||0)-Number(a?.liquidity?.usd||0))[0];
   }
+  function extractSocials(arr){
+    const out = {};
+    (arr||[]).forEach(x => {
+      const u = safeUrl(x && x.url);
+      const t = String((x && x.type) || '').toLowerCase();
+      if(u && t) out[t] = out[t] || u;
+    });
+    return out;
+  }
   async function fetchMarket(addr){
     if(!addr || !/^0x[0-9a-fA-F]{40}$/i.test(addr)) return null;
     const key = addr.toLowerCase();
@@ -354,8 +363,16 @@ code{font-family:var(--mono);color:var(--accent)}
       const r = await fetch('https://api.dexscreener.com/tokens/v1/bsc/'+addr, {cache:'no-store'});
       if(r.ok){
         const p = pickDexPair(await r.json());
-        if(p) d = {price:Number(p.priceUsd), mcap:Number(p.marketCap || p.fdV || 0),
-          liq:Number(p.liquidity?.usd || 0), chg:Number(p.priceChange?.h24), dex:p.dexId||'Dex', url:p.url||''};
+        if(p){
+          const pi = p.info || {}, socials = extractSocials(pi.socials);
+          (pi.websites||[]).forEach(w => {
+            const u = safeUrl(w && w.url);
+            if(u && !socials.website) socials.website = u;
+          });
+          d = {price:Number(p.priceUsd), mcap:Number(p.marketCap || p.fdV || 0),
+            liq:Number(p.liquidity?.usd || 0), chg:Number(p.priceChange?.h24), dex:p.dexId||'Dex', url:p.url||'',
+            image:safeUrl(pi.imageUrl), socials:socials};
+        }
       }
     }catch(_){}
     if(!d){
@@ -364,8 +381,14 @@ code{font-family:var(--mono);color:var(--accent)}
           {headers:{'Accept':'application/json'}, cache:'no-store'});
         if(r.ok){
           const a = (await r.json())?.data?.attributes;
-          if(a && a.price_usd != null) d = {price:Number(a.price_usd), mcap:Number(a.market_cap_usd || 0),
-            liq:Number(a.total_reserve_in_usd || 0), chg:Number(a.price_change_percentage?.h24), dex:'GeckoTerminal', url:''};
+          if(a && a.price_usd != null){
+            const s = {};
+            if(safeUrl(a.website_url)) s.website = safeUrl(a.website_url);
+            if(a.twitter_handle) s.twitter = 'https://x.com/'+String(a.twitter_handle).replace(/^@/,'');
+            d = {price:Number(a.price_usd), mcap:Number(a.market_cap_usd || 0),
+              liq:Number(a.total_reserve_in_usd || 0), chg:Number(a.price_change_percentage?.h24),
+              dex:'GeckoTerminal', url:'', image:safeUrl(a.image_url), socials:s};
+          }
         }
       }catch(_){}
     }
@@ -386,7 +409,7 @@ code{font-family:var(--mono);color:var(--accent)}
   }
   async function refreshMarkets(rows){
     const todo = rows.filter(r => r && r.token && /^0x[0-9a-fA-F]{40}$/i.test(r.token)).slice(0, 40);
-    let idx = 0;
+    let idx = 0, changed = false;
     async function worker(){
       while(idx < todo.length){
         const r = todo[idx++];
@@ -394,12 +417,14 @@ code{font-family:var(--mono);color:var(--accent)}
         const before = JSON.stringify(marketCache[key] || null);
         await fetchMarket(r.token);
         if(before !== JSON.stringify(marketCache[key] || null)){
+          changed = true;
           const el = document.querySelector('[data-mkt="'+key+'"]');
           if(el) el.innerHTML = marketHtml(r.token);
         }
       }
     }
     await Promise.all([worker(), worker(), worker()]);
+    if(changed) renderLaunchList(rows);
   }
   function notice(msg, isErr){
     $('listNotice').className = isErr ? 'panel-err' : 'panel-note';
@@ -418,6 +443,7 @@ code{font-family:var(--mono);color:var(--accent)}
   function normIpfsUrl(u){
     const s = String(u||'').trim();
     if(!s) return '';
+    if(/^data:image\//i.test(s)) return s;
     if(/^https?:\/\//i.test(s)) return s;
     if(/^ipfs:\/\//i.test(s)) return 'https://ipfs.io/ipfs/'+s.replace(/^ipfs:\/\//i,'').replace(/^\/?ipfs\//i,'');
     if(/^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/.test(s)) return 'https://ipfs.io/ipfs/'+s;
@@ -428,12 +454,21 @@ code{font-family:var(--mono);color:var(--accent)}
     if(!/^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/.test(cid)) return null;
     if(metaCache[cid] !== undefined) return metaCache[cid];
     let out = null;
-    for(const gate of ['https://ipfs.io/ipfs/','https://cf-ipfs.com/ipfs/','https://gateway.pinata.cloud/ipfs/']){
-      try{
-        const r = await fetch(gate+cid, {cache:'no-store'});
-        if(r.ok){ const j = await r.json(); if(j && typeof j==='object'){ out = j; break; } }
-      }catch(_){}
-    }
+    const gates = ['https://ipfs.io/ipfs/','https://cf-ipfs.com/ipfs/','https://dweb.link/ipfs/',
+      'https://4everland.io/ipfs/','https://gateway.pinata.cloud/ipfs/','https://w3s.link/ipfs/'];
+    try{
+      out = await Promise.any(gates.map(async gate => {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(()=>ctrl.abort(), 5000) : null;
+        try{
+          const r = await fetch(gate+cid, {cache:'no-store', signal:ctrl ? ctrl.signal : undefined});
+          if(!r.ok) throw new Error('gateway error');
+          const j = await r.json();
+          if(!j || typeof j!=='object') throw new Error('bad json');
+          return j;
+        }finally{ if(timer) clearTimeout(timer); }
+      }));
+    }catch(_){}
     metaCache[cid] = out;
     try{ localStorage.setItem(META_KEY, JSON.stringify(metaCache)); }catch(_){}
     return out;
@@ -482,12 +517,16 @@ code{font-family:var(--mono);color:var(--accent)}
     $('listOut').innerHTML = '<div class="cards">'
       + rows.map(r => {
         const tok = r.token || '', info = parseInfo(r.info);
-        const av = normIpfsUrl(info.image);
+        const mkt = (marketCache[tok.toLowerCase()] || {}).d || {};
+        const eff = Object.assign({}, info);
+        if(mkt.socials) for(const k of ['telegram','twitter','github','youtube','debox','website'])
+          if(!eff[k] && mkt.socials[k]) eff[k] = mkt.socials[k];
+        const av = normIpfsUrl(info.image) || safeUrl(mkt.image);
         const avatar = av ? '<img class="c-avatar" src="'+esc(av)+'" alt="" onerror="this.style.visibility=\'hidden\'" />'
                           : '<div class="c-avatar">'+esc((r.symbol||r.name||'?').slice(0,2).toUpperCase())+'</div>';
         const modeTag = '<span class="badge '+(r.mode==='金库版'?'ok':'info')+'">'+esc(r.mode||'—')+'</span>';
         const socials = SOCIALS.map(([k,label]) => {
-          const u = safeUrl(info[k]);
+          const u = safeUrl(eff[k]);
           return u ? '<a class="c-link" href="'+esc(u)+'" target="_blank" rel="noopener">'+label+' ↗</a>' : '';
         }).join('');
         const hasTax = ['buyTax','sellTax','mkt','deflation','dividend','lp'].some(k => info[k]!==undefined && info[k]!=='');

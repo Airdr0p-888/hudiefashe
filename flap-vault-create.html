@@ -359,7 +359,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
 
   let provider = null, signer = null, walletAddr = null, readProvider = null;
   let factoryState = null;
-  let imageFile = null, imagePreviewUrl = null, uploadedCid = '';
+  let imageFile = null, imagePreviewUrl = null, uploadedCid = '', uploadedImageData = '';
   let autoSalt = null;
 
   function statusBadge(el, text, cls){ el.textContent = text; el.className = 'badge ' + (cls||''); }
@@ -587,9 +587,37 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
 
   // ---------- 图片与 IPFS 元数据 ----------
   $('btnPickImage').onclick = () => $('cImageFile').click();
+  function makeThumb(file){
+    return new Promise(resolve=>{
+      try{
+        const rd = new FileReader();
+        rd.onload = ()=>{
+          const img = new Image();
+          img.onload = ()=>{
+            try{
+              const size = 128, cv = document.createElement('canvas');
+              cv.width = cv.height = size;
+              const cx = cv.getContext('2d');
+              const m = Math.min(img.width, img.height);
+              cx.drawImage(img, (img.width-m)/2, (img.height-m)/2, m, m, 0, 0, size, size);
+              let d = '';
+              try{ d = cv.toDataURL('image/webp', 0.78); }catch(_){}
+              if(!d || !/^data:image\//i.test(d)) d = cv.toDataURL('image/jpeg', 0.8);
+              resolve(d || '');
+            }catch(_){ resolve(''); }
+          };
+          img.onerror = ()=>resolve('');
+          img.src = String(rd.result);
+        };
+        rd.onerror = ()=>resolve('');
+        rd.readAsDataURL(file);
+      }catch(_){ resolve(''); }
+    });
+  }
   $('cImageFile').onchange = e => {
     const file = e.target.files?.[0]; if(!file) return;
-    imageFile = file;
+    imageFile = file; uploadedImageData = '';
+    makeThumb(file).then(d => { uploadedImageData = d; });
     if(imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
     imagePreviewUrl = URL.createObjectURL(file);
     $('imgPreview').src = imagePreviewUrl; $('imgPreview').className = '';
@@ -1063,7 +1091,8 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       mkt:g('cMktPct'), deflation:g('cDeflationPct'), dividend:g('cDividendPct'), lp:g('cLpPct'),
       desc:g('cDesc'), telegram:g('cTelegram'), twitter:g('cTwitter'), github:g('cGithub'),
       youtube:g('cYoutube'), debox:g('cDebox'), website:g('cWebsite'),
-      creatorBuy:g('cCreatorBuy'), dividendMode:g('cDividendMode'), salt:g('cSalt')
+      creatorBuy:g('cCreatorBuy'), dividendMode:g('cDividendMode'), salt:g('cSalt'),
+      image:uploadedImageData || ''
     };
   }
   async function pushLaunchToCloud(rec){
