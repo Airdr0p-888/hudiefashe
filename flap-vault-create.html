@@ -251,7 +251,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
         <div><label>税率持续秒数 taxDuration</label><input id="cTaxDuration" value="3153600000" /></div>
         <div><label>反农夫秒数 antiFarmerDuration</label><input id="cAntiFarmer" value="259200" /></div>
         <div><label>最小分红持仓 minimumShareBalance</label><input id="cMinShare" value="10000" /></div>
-        <div><label>佣金接收地址 commissionReceiver</label><input id="cCommission" value="0x0000000000000000000000000000000000000000" /></div>
+        <div><label>佣金接收地址 commissionReceiver（0 地址 = 不指定，与参考站一致）</label><input id="cCommission" value="0x0000000000000000000000000000000000000000" /></div>
       </div>
       <div class="grid g4" style="margin-top:12px">
         <div><label>dexThresh</label><input id="cDexThresh" value="1" /></div>
@@ -612,7 +612,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
   function normalizeSalt(raw){
     let v = raw.trim(); if(!v) return null;
     if(!v.startsWith('0x')) v = '0x'+v;
-    if(!ethers.isHexString(v) || v.length-2 > 64) throw new Error('Salt 须为 0x + 最多 64 位 hex');
+    if(!ethers.isHexString(v) || (v.length-2)%2 !== 0 || v.length-2 > 64) throw new Error('Salt 须为 0x + 偶数位 hex（最多 64 位）');
     return ethers.zeroPadValue(v, 32);
   }
   async function searchVanitySalt(){
@@ -755,8 +755,8 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       return arr.map(x => {
         if(base==='address'){ if(!ethers.isAddress(x)) throw new Error(field.name+' 含无效地址'); return ethers.getAddress(x); }
         if(base.startsWith('uint')||base.startsWith('int')) return parseNum(x, base, field.decimals, field.name);
-        if(base==='bytes32') return ethers.zeroPadValue(x.startsWith('0x')?x:'0x'+x, 32);
-        if(base==='bytes') return x.startsWith('0x')?x:'0x'+x;
+        if(base==='bytes32'){ const h=x.startsWith('0x')?x:'0x'+x; if(!ethers.isHexString(h)||((h.length-2)%2!==0)||h.length-2>64) throw new Error(field.name+' 含无效 bytes32 hex（须偶数位、≤64 位 hex）'); return ethers.zeroPadValue(h, 32); }
+        if(base==='bytes'){ const h=x.startsWith('0x')?x:'0x'+x; if(!ethers.isHexString(h)||((h.length-2)%2!==0)) throw new Error(field.name+' 含无效 bytes hex（须偶数位）'); return h; }
         return x;
       });
     }
@@ -765,7 +765,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       if(!ethers.isHexString(h, 32)) throw new Error(field.name+' 须为 32 字节 hex');
       return h;
     }
-    if(t === 'bytes') { const h = v.startsWith('0x')?v:'0x'+v; if(!ethers.isHexString(h)) throw new Error(field.name+' 须为 hex'); return h; }
+    if(t === 'bytes') { const h = v.startsWith('0x')?v:'0x'+v; if(!ethers.isHexString(h) || (h.length-2)%2!==0) throw new Error(field.name+' 须为偶数位 hex'); return h; }
     if(t.startsWith('uint') || t.startsWith('int')) return parseNum(v, t, field.decimals, field.name);
     throw new Error('不支持的字段类型：'+field.fieldType);
   }
@@ -837,7 +837,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     return {
       name, symbol, meta, dexThresh:u8('cDexThresh'), salt: salt || ethers.ZeroHash,
       migratorType:u8('cMigrator'), quoteToken:qAddr, quoteAmt, permitData:'0x',
-      extensionID:ethers.zeroPadValue('0x0',32), extensionData:'0x',
+      extensionID:ethers.ZeroHash, extensionData:'0x',
       dexId:u8('cDexId'), lpFeeProfile:u8('cLpFee'),
       buyTaxRate:pctBps('cBuyTaxPct','买入税率'), sellTaxRate:pctBps('cSellTaxPct','卖出税率'),
       taxDuration:u64('cTaxDuration'), antiFarmerDuration:u64('cAntiFarmer'),
