@@ -69,6 +69,28 @@ th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--line);vertic
 th{color:var(--muted);font-weight:600;background:var(--bg)}
 td{font-family:var(--mono);word-break:break-all}
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:14px;display:flex;flex-direction:column;gap:10px;transition:.18s}
+.card:hover{border-color:rgba(245,185,66,.45)}
+.c-top{display:flex;gap:11px;align-items:flex-start}
+.c-avatar{width:42px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--bg);object-fit:cover;flex:none;display:grid;place-items:center;font-weight:700;color:var(--accent);font-size:16px}
+.c-title{min-width:0;flex:1}
+.c-name{font-size:15px;font-weight:700;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.c-sym{color:var(--muted);font-size:12px;font-weight:500}
+.c-meta{font-size:11px;color:var(--dim);margin-top:2px}
+.c-price{display:flex;flex-wrap:wrap;gap:6px 16px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px}
+.c-price b{font-family:var(--mono)}
+.up{color:var(--err)}
+.down{color:var(--ok)}
+.c-tags{display:flex;flex-wrap:wrap;gap:6px}
+.c-pill{font-size:11px;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);color:var(--muted)}
+.c-pill b{color:var(--fg);font-family:var(--mono)}
+.c-links{display:flex;flex-wrap:wrap;gap:6px}
+.c-link{display:inline-block;padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);font-size:11px;color:var(--accent2)}
+.c-link:hover{text-decoration:none;border-color:var(--accent2)}
+.c-foot{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:11px;color:var(--dim);font-family:var(--mono);word-break:break-all}
+.c-foot button{padding:3px 7px;font-size:11px}
+@media(max-width:520px){.cards{grid-template-columns:1fr}}
 .hint{color:var(--muted);font-size:12px}
 .panel-note{background:rgba(56,189,248,.07);border:1px solid rgba(56,189,248,.25);border-radius:8px;padding:9px 12px;font-size:12px;color:#b9d9ee;margin-top:10px}
 .panel-err{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.35);border-radius:8px;padding:9px 12px;font-size:12px;color:#fca5a5;margin-top:10px}
@@ -159,7 +181,7 @@ code{font-family:var(--mono);color:var(--accent)}
   <div id="listStats" class="hint" style="margin-bottom:10px"></div>
   <div id="listOut"></div>
   <div id="listNotice"></div>
-  <div class="hint" style="margin-top:10px">发射成功后自动写入公共云端数据库，本页面每 8 秒自动刷新，任何人用手机或电脑打开都能看到同一份列表。代币地址来自创建前的 CREATE2 预测，点击 BscScan 链接可核对链上真实结果。公开列表不开放前端删除，如需移除某条记录请在 Supabase 表编辑器中操作；未配置云端时自动回退为本机记录模式。</div>
+  <div class="hint" style="margin-top:10px">发射成功后自动写入公共云端数据库（含税率、税收分配、社交链接、描述与图片 CID），本页面每 8 秒刷新，任何人用手机或电脑打开都能看到同一份列表；价格 / 市值 / 流动性 / 24h 涨跌自动从 DexScreener、GeckoTerminal 获取（涨红跌绿，行情暂不可用时显示“待获取”）。代币地址来自创建前的 CREATE2 预测，点击 BscScan 链接可核对链上真实结果。公开列表不开放前端删除，如需移除某条记录请在 Supabase 表编辑器中操作；未配置云端时自动回退为本机记录模式。</div>
 </section>
 
 <footer>纯前端单文件 · 不存储私钥 · 不打包多钱包 · 合约交互以链上真实返回为准，交易前请自行核对地址与参数</footer>
@@ -175,13 +197,20 @@ code{font-family:var(--mono);color:var(--accent)}
   const CLOUD_ON = /^https:\/\/.+/i.test(CLOUD_CFG.url) && CLOUD_CFG.anonKey.length > 20;
   const cloudBase = () => CLOUD_CFG.url.replace(/\/+$/, '') + '/rest/v1/flap_launches';
   const cloudHeaders = () => ({'apikey':CLOUD_CFG.anonKey});
+  function parseInfo(v){
+    if(!v) return {};
+    if(typeof v === 'object') return v;
+    try{ const o = JSON.parse(v); return (o && typeof o==='object') ? o : {}; }catch(_){ return {}; }
+  }
   function rowToRec(r){
     return {id:r.tx_hash, time:r.created_at, txHash:r.tx_hash, mode:r.mode||'', name:r.name||'', symbol:r.symbol||'',
-      token:r.token||'', block:r.block, creator:r.creator||'', factory:r.factory||'', quote:r.quote||'', meta:r.meta||''};
+      token:r.token||'', block:r.block, creator:r.creator||'', factory:r.factory||'', quote:r.quote||'', meta:r.meta||'',
+      info:parseInfo(r.info)};
   }
   function recToRow(x){
     return {tx_hash:x.txHash, mode:x.mode||'', name:x.name||'', symbol:x.symbol||'', token:x.token||'',
-      block:x.block||null, creator:x.creator||'', factory:x.factory||'', quote:x.quote||'', meta:x.meta||''};
+      block:x.block||null, creator:x.creator||'', factory:x.factory||'', quote:x.quote||'', meta:x.meta||'',
+      info:parseInfo(x.info)};
   }
   async function fetchCloudList(){
     if(!CLOUD_ON) return null;
@@ -288,10 +317,156 @@ code{font-family:var(--mono);color:var(--accent)}
   function fmtTime(iso){
     try{ return new Date(iso).toLocaleString('zh-CN',{hour12:false}); }catch(_){ return iso||'—'; }
   }
+  // ---------- 实时行情（DexScreener / GeckoTerminal，失败自动降级） ----------
+  const MARKET_KEY = 'flap_market_cache_v1';
+  let marketCache = {};
+  try{ marketCache = JSON.parse(localStorage.getItem(MARKET_KEY)||'{}') || {}; }catch(_){ marketCache = {}; }
+  function saveMarketCache(){
+    try{
+      const cut = Date.now() - 120000;
+      for(const k of Object.keys(marketCache)) if((marketCache[k].t||0) < cut) delete marketCache[k];
+      localStorage.setItem(MARKET_KEY, JSON.stringify(marketCache));
+    }catch(_){}
+  }
+  function fmtUsd(n){
+    if(n==null || !isFinite(n) || n<=0) return '—';
+    const a = Math.abs(n);
+    if(a >= 1e9) return '$'+(n/1e9).toFixed(2)+'B';
+    if(a >= 1e6) return '$'+(n/1e6).toFixed(2)+'M';
+    if(a >= 1e3) return '$'+(n/1e3).toFixed(2)+'K';
+    if(a >= 1) return '$'+n.toFixed(4);
+    if(a >= 0.0001) return '$'+n.toFixed(6);
+    return '$'+n.toExponential(2);
+  }
+  function pickDexPair(arr){
+    if(!Array.isArray(arr) || !arr.length) return null;
+    const bsc = arr.filter(p => String(p.chainId||'').toLowerCase()==='bsc' || String(p.chainId||'')==='56');
+    const list = bsc.length ? bsc : arr;
+    return list.slice().sort((a,b)=>Number(b?.liquidity?.usd||0)-Number(a?.liquidity?.usd||0))[0];
+  }
+  async function fetchMarket(addr){
+    if(!addr || !/^0x[0-9a-fA-F]{40}$/i.test(addr)) return null;
+    const key = addr.toLowerCase();
+    const c = marketCache[key];
+    if(c && Date.now() - (c.t||0) < 60000) return c.d;
+    let d = null;
+    try{
+      const r = await fetch('https://api.dexscreener.com/tokens/v1/bsc/'+addr, {cache:'no-store'});
+      if(r.ok){
+        const p = pickDexPair(await r.json());
+        if(p) d = {price:Number(p.priceUsd), mcap:Number(p.marketCap || p.fdV || 0),
+          liq:Number(p.liquidity?.usd || 0), chg:Number(p.priceChange?.h24), dex:p.dexId||'Dex', url:p.url||''};
+      }
+    }catch(_){}
+    if(!d){
+      try{
+        const r = await fetch('https://api.geckoterminal.com/api/v2/networks/bsc/tokens/'+addr,
+          {headers:{'Accept':'application/json'}, cache:'no-store'});
+        if(r.ok){
+          const a = (await r.json())?.data?.attributes;
+          if(a && a.price_usd != null) d = {price:Number(a.price_usd), mcap:Number(a.market_cap_usd || 0),
+            liq:Number(a.total_reserve_in_usd || 0), chg:Number(a.price_change_percentage?.h24), dex:'GeckoTerminal', url:''};
+        }
+      }catch(_){}
+    }
+    marketCache[key] = {t:Date.now(), d:d};
+    saveMarketCache();
+    return d;
+  }
+  function marketHtml(addr){
+    const c = marketCache[String(addr||'').toLowerCase()];
+    if(!c || !c.d) return '<span class="hint">行情待获取 / 暂无交易对</span>';
+    const d = c.d;
+    const chg = d.chg != null && isFinite(d.chg)
+      ? '<span class="'+(d.chg>=0?'up':'down')+'">'+(d.chg>=0?'+':'')+d.chg.toFixed(2)+'%</span>' : '';
+    return '<span>价格 <b>'+fmtUsd(d.price)+'</b></span>'
+      + '<span>市值 <b>'+fmtUsd(d.mcap)+'</b></span>'
+      + '<span>流动性 <b>'+fmtUsd(d.liq)+'</b></span>'
+      + (chg ? '<span>24h '+chg+'</span>' : '');
+  }
+  async function refreshMarkets(rows){
+    const todo = rows.filter(r => r && r.token && /^0x[0-9a-fA-F]{40}$/i.test(r.token)).slice(0, 40);
+    let idx = 0;
+    async function worker(){
+      while(idx < todo.length){
+        const r = todo[idx++];
+        const key = r.token.toLowerCase();
+        const before = JSON.stringify(marketCache[key] || null);
+        await fetchMarket(r.token);
+        if(before !== JSON.stringify(marketCache[key] || null)){
+          const el = document.querySelector('[data-mkt="'+key+'"]');
+          if(el) el.innerHTML = marketHtml(r.token);
+        }
+      }
+    }
+    await Promise.all([worker(), worker(), worker()]);
+  }
   function notice(msg, isErr){
     $('listNotice').className = isErr ? 'panel-err' : 'panel-note';
     $('listNotice').textContent = msg;
     setTimeout(()=>{ $('listNotice').className=''; $('listNotice').textContent=''; }, 4500);
+  }
+  // ---------- IPFS 元数据补全（从 meta CID 还原社交链接 / 描述 / 头像） ----------
+  const META_KEY = 'flap_meta_cache_v1';
+  let metaCache = {};
+  try{ metaCache = JSON.parse(localStorage.getItem(META_KEY)||'{}') || {}; }catch(_){ metaCache = {}; }
+  const SOCIALS = [['telegram','TG'],['twitter','X'],['github','GitHub'],['youtube','YouTube'],['debox','DeBox'],['website','网站']];
+  function safeUrl(u){
+    const s = String(u||'').trim();
+    return /^https?:\/\//i.test(s) ? s : '';
+  }
+  function normIpfsUrl(u){
+    const s = String(u||'').trim();
+    if(!s) return '';
+    if(/^https?:\/\//i.test(s)) return s;
+    if(/^ipfs:\/\//i.test(s)) return 'https://ipfs.io/ipfs/'+s.replace(/^ipfs:\/\//i,'').replace(/^\/?ipfs\//i,'');
+    if(/^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/.test(s)) return 'https://ipfs.io/ipfs/'+s;
+    return '';
+  }
+  async function fetchMetaJson(meta){
+    const cid = String(meta||'').trim().replace(/^ipfs:\/\//i,'').replace(/^\/?ipfs\//i,'');
+    if(!/^[a-zA-Z0-9][a-zA-Z0-9/._-]*$/.test(cid)) return null;
+    if(metaCache[cid] !== undefined) return metaCache[cid];
+    let out = null;
+    for(const gate of ['https://ipfs.io/ipfs/','https://cf-ipfs.com/ipfs/','https://gateway.pinata.cloud/ipfs/']){
+      try{
+        const r = await fetch(gate+cid, {cache:'no-store'});
+        if(r.ok){ const j = await r.json(); if(j && typeof j==='object'){ out = j; break; } }
+      }catch(_){}
+    }
+    metaCache[cid] = out;
+    try{ localStorage.setItem(META_KEY, JSON.stringify(metaCache)); }catch(_){}
+    return out;
+  }
+  function applyMetaToInfo(info, j){
+    if(!j) return info;
+    const src = Object.assign({}, j, (j.socials && typeof j.socials==='object' ? j.socials : {}),
+      (j.links && typeof j.links==='object' ? j.links : {}));
+    const out = Object.assign({}, info);
+    const set = (k,v) => { if(!out[k] && typeof v==='string' && v.trim()) out[k] = v.trim(); };
+    set('desc', j.description || j.desc);
+    set('telegram', src.telegram || src.tg);
+    set('twitter', src.twitter || src.x);
+    set('github', src.github);
+    set('youtube', src.youtube);
+    set('debox', src.debox);
+    set('website', src.website || src.url || src.homepage);
+    if(!out.image && j.image) out.image = normIpfsUrl(j.image);
+    return out;
+  }
+  async function hydrateMeta(list){
+    const need = list.filter(r => {
+      const cid = String(r.meta||'').trim().replace(/^ipfs:\/\//i,'');
+      const info = parseInfo(r.info);
+      return cid && metaCache[cid] === undefined && (!info.telegram && !info.website && !info.desc);
+    }).slice(0, 20);
+    if(!need.length) return false;
+    let changed = false;
+    await Promise.all(need.map(async r => {
+      const j = await fetchMetaJson(r.meta);
+      if(j){ r.info = applyMetaToInfo(parseInfo(r.info), j); changed = true; }
+    }));
+    return changed;
   }
   function renderLaunchList(data){
     const all = data || loadLaunchList();
@@ -299,23 +474,51 @@ code{font-family:var(--mono);color:var(--accent)}
     $('listStats').textContent = '共 '+all.length+' 条 · 金库版 '+vc+' 条 · 无金库版 '+nv+' 条（'+(CLOUD_ON?'云端共享 · 所有设备可见':'本机记录 · 与两个发射页共用')+'）';
     const kw = keyword.trim().toLowerCase();
     const rows = all.filter(x => (listFilter==='all' || x.mode===listFilter) && (!kw ||
-      [x.name,x.symbol,x.token,x.txHash,x.creator,x.factory,x.quote,x.meta].some(v => String(v||'').toLowerCase().includes(kw))));
+      [x.name,x.symbol,x.token,x.txHash,x.creator,x.factory,x.quote,x.meta,JSON.stringify(parseInfo(x.info))].some(v => String(v||'').toLowerCase().includes(kw))));
     if(!rows.length){
       $('listOut').innerHTML = '<div class="hint" style="padding:16px 0">'+(all.length?'没有符合当前筛选条件的记录。':'暂无发射记录。通过「金库发射」或「无金库发射」成功发出代币后会自动记录在这里，并同步给所有访问者。')+'</div>';
       return;
     }
-    $('listOut').innerHTML = '<div class="table-wrap"><table><thead><tr><th>时间</th><th>来源</th><th>代币</th><th>代币地址</th><th>交易 / 区块</th><th>创建者</th><th>工厂 / 报价</th><th>操作</th></tr></thead><tbody>'
+    $('listOut').innerHTML = '<div class="cards">'
       + rows.map(r => {
-        const tok = r.token || '';
-        const tokCell = tok ? '<a href="'+bscLink(tok)+'" target="_blank" rel="noopener">'+esc(short(tok))+'</a>' : '<span class="hint">—</span>';
+        const tok = r.token || '', info = parseInfo(r.info);
+        const av = normIpfsUrl(info.image);
+        const avatar = av ? '<img class="c-avatar" src="'+esc(av)+'" alt="" onerror="this.style.visibility=\'hidden\'" />'
+                          : '<div class="c-avatar">'+esc((r.symbol||r.name||'?').slice(0,2).toUpperCase())+'</div>';
         const modeTag = '<span class="badge '+(r.mode==='金库版'?'ok':'info')+'">'+esc(r.mode||'—')+'</span>';
-        const txCell = r.txHash ? '<a href="'+txLink(r.txHash)+'" target="_blank" rel="noopener">'+esc(short(r.txHash))+'</a>' + (r.block?' <span class="hint">#'+esc(r.block)+'</span>':'') : '—';
-        const fac = r.factory ? '<a href="'+bscLink(r.factory)+'" target="_blank" rel="noopener">'+esc(short(r.factory))+'</a>' : '<span class="hint">无金库</span>';
-        const quote = r.quote ? esc(r.quote) : '—';
-        return '<tr><td>'+esc(fmtTime(r.time))+'</td><td>'+modeTag+'</td><td><b>'+esc(r.name||'—')+'</b> / '+esc(r.symbol||'—')+'</td><td>'+tokCell+'</td><td>'+txCell+'</td><td>'+esc(short(r.creator||''))+'</td><td>'+fac+' / '+quote+'</td><td>'
-          + (tok?'<button type="button" data-copy="'+esc(tok)+'" style="padding:4px 8px;font-size:11px">复制</button> ':'')
-          + (CLOUD_ON ? '' : '<button type="button" data-del="'+esc(r.id)+'" style="padding:4px 8px;font-size:11px">删除</button>') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
+        const socials = SOCIALS.map(([k,label]) => {
+          const u = safeUrl(info[k]);
+          return u ? '<a class="c-link" href="'+esc(u)+'" target="_blank" rel="noopener">'+label+' ↗</a>' : '';
+        }).join('');
+        const hasTax = ['buyTax','sellTax','mkt','deflation','dividend','lp'].some(k => info[k]!==undefined && info[k]!=='');
+        const taxHtml = hasTax
+          ? '<div class="c-tags">'
+            + '<span class="c-pill">买税 <b>'+esc(info.buyTax||'0')+'%</b> · 卖税 <b>'+esc(info.sellTax||'0')+'%</b></span>'
+            + '<span class="c-pill">'+(r.mode==='金库版'?'金库份额':'接受者')+' <b>'+esc(info.mkt||'0')+'%</b></span>'
+            + '<span class="c-pill">燃烧 <b>'+esc(info.deflation||'0')+'%</b></span>'
+            + '<span class="c-pill">分红 <b>'+esc(info.dividend||'0')+'%</b></span>'
+            + '<span class="c-pill">流动性 <b>'+esc(info.lp||'0')+'%</b></span>'
+            + '</div>'
+          : '<div class="c-tags"><span class="c-pill hint">税收 / 社交链接：该记录发射时未采集，新发射会自动收录</span></div>';
+        const desc = String(info.desc||'').trim();
+        return '<div class="card">'
+          + '<div class="c-top">'+avatar+'<div class="c-title">'
+          + '<div class="c-name">'+esc(r.name||'—')+' <span class="c-sym">'+esc(r.symbol||'')+'</span> '+modeTag+'</div>'
+          + '<div class="c-meta">'+esc(fmtTime(r.time))+' · 报价 '+esc(r.quote||'BNB')+(info.creatorBuy && info.creatorBuy!=='0' ? ' · 自购 '+esc(info.creatorBuy)+' '+esc(r.quote||'BNB') : '')+'</div>'
+          + '</div></div>'
+          + '<div class="c-price" data-mkt="'+esc(tok.toLowerCase())+'">'+marketHtml(tok)+'</div>'
+          + taxHtml
+          + (desc ? '<div class="hint" style="font-size:11px;line-height:1.45">'+esc(desc.slice(0,140))+(desc.length>140?'…':'')+'</div>' : '')
+          + (socials ? '<div class="c-links">'+socials+'</div>' : '')
+          + '<div class="c-foot">'
+          + (tok ? '<a href="'+bscLink(tok)+'" target="_blank" rel="noopener">'+esc(short(tok))+'</a> <button type="button" data-copy="'+esc(tok)+'">复制</button>' : '<span>代币地址 —</span>')
+          + (r.txHash ? '<a href="'+txLink(r.txHash)+'" target="_blank" rel="noopener">TX '+esc(short(r.txHash))+'</a>' : '')
+          + (r.block ? '<span>#'+esc(r.block)+'</span>' : '')
+          + (r.creator ? '<span>创建者 '+esc(short(r.creator))+'</span>' : '')
+          + '<span>'+(r.factory ? '工厂 '+esc(short(r.factory)) : '无金库')+'</span>'
+          + (CLOUD_ON ? '' : '<button type="button" data-del="'+esc(r.id)+'">删除</button>')
+          + '</div></div>';
+      }).join('') + '</div>';
     $('listOut').querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{
       const v=b.dataset.copy;
       if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(()=>{b.textContent='已复制';setTimeout(()=>b.textContent='复制',1200);}).catch(()=>{});
@@ -325,6 +528,7 @@ code{font-family:var(--mono);color:var(--accent)}
       saveLaunchList(loadLaunchList().filter(x=>x.id!==b.dataset.del));
       renderLaunchList();
     });
+    refreshMarkets(rows);
   }
   function setListFilter(f){
     listFilter=f;
@@ -396,6 +600,7 @@ code{font-family:var(--mono);color:var(--accent)}
         cacheLocalList(list);
         renderLaunchList(list);
         $('syncStatus').textContent = '云端共享：已连接 · '+list.length+' 条 · 手机 / 电脑 / 所有人同一份列表';
+        if(await hydrateMeta(list)) renderLaunchList(list);
         return;
       }catch(e){
         $('syncStatus').textContent = '云端连接失败，暂显示本机缓存：'+e.message;

@@ -778,7 +778,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       const receipt = await tx.wait();
       if(receipt && receipt.status === 1){
         txHtml('success','success：交易已确认（区块 '+receipt.blockNumber+'）'+(p.predicted?'<br>预测代币地址：'+esc(p.predicted):'')+'<br><a href="index.html">返回首页查看代币列表 →</a>', '', tx.hash);
-        await saveLaunchRecord({mode:'无金库版', name:p.name, symbol:p.symbol, token:p.predicted||'', txHash:tx.hash, block:receipt.blockNumber, creator:walletAddr, factory:'', quote:currentQuote().symbol, meta:$('cMetaCid').value.trim()});
+        await saveLaunchRecord({mode:'无金库版', name:p.name, symbol:p.symbol, token:p.predicted||'', txHash:tx.hash, block:receipt.blockNumber, creator:walletAddr, factory:'', quote:currentQuote().symbol, meta:$('cMetaCid').value.trim(), info:collectLaunchInfo()});
         scheduleAutoBack();
       } else {
         let reason = '链上执行失败（receipt.status = 0），节点未返回 revert 原因';
@@ -807,9 +807,20 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     anonKey: 'sb_publishable_7u_1tStkqzIlUAm1Qv8GHA_0T17Zzzp'  // Publishable key（公开可放前端）
   };
   const CLOUD_ON = /^https:\/\/.+/i.test(CLOUD_CFG.url) && CLOUD_CFG.anonKey.length > 20;
+  function collectLaunchInfo(){
+    const g = id => { try{ return String(($(id) && $(id).value || '').trim()); }catch(_){ return ''; } };
+    return {
+      buyTax:g('cBuyTaxPct'), sellTax:g('cSellTaxPct'),
+      mkt:g('cMktPct'), deflation:g('cDeflationPct'), dividend:g('cDividendPct'), lp:g('cLpPct'),
+      desc:g('cDesc'), telegram:g('cTelegram'), twitter:g('cTwitter'), github:g('cGithub'),
+      youtube:g('cYoutube'), debox:g('cDebox'), website:g('cWebsite'),
+      creatorBuy:g('cCreatorBuy'), dividendMode:g('cDividendMode'), salt:g('cSalt')
+    };
+  }
   async function pushLaunchToCloud(rec){
     const row = {tx_hash:rec.txHash, mode:rec.mode||'', name:rec.name||'', symbol:rec.symbol||'', token:rec.token||'',
-      block:rec.block||null, creator:rec.creator||'', factory:rec.factory||'', quote:rec.quote||'', meta:rec.meta||''};
+      block:rec.block||null, creator:rec.creator||'', factory:rec.factory||'', quote:rec.quote||'', meta:rec.meta||'',
+      info:rec.info || {}};
     try{
       const r = await fetch(CLOUD_CFG.url.replace(/\/+$/,'')+'/rest/v1/flap_launches',{
         method:'POST',
