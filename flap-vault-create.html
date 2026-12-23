@@ -139,6 +139,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
         <button type="button" data-factory="0xfab75Dc774cB9B38b91749B8833360B46a52345F">Split 官方地址</button>
         <button type="button" data-factory="0x025549F52B03cF36f9e1a337c02d3AA7Af66ab32">Gift 官方地址</button>
         <button type="button" data-factory="0xA0B37152A9ccbe76e73D1ad27fA756E51b62a37F">v2 策略工厂示例</button>
+        <button type="button" data-factory="0x31ADbC967851a4F086AF0a15962e82D9A444d4f1">燃烧参与（自动出局）</button>
       </div>
       <div class="hint">快捷按钮仅填入地址，不套用任何硬编码参数</div>
     </div>
@@ -368,14 +369,29 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       for(const k of ['data','originalError','info','error','cause']) if(o[k]) { const r = pick(o[k]); if(r) return r; }
       return null;
     };
+    const explain = msg => {
+      if(/exit \/ 出局/.test(msg)) return ' — 燃烧金库 BurnFinanceVault 的「自动出局」模式限制：本金不退，参与/领取等操作仅在满足出局条件时允许，请按链上 schema 说明检查 mode 与 exitMultipleBps（150%–500%）等参数';
+      if(/auto only \/ 仅出局/.test(msg)) return ' — 燃烧金库仅允许「出局」操作（auto only / 仅出局）';
+      return '';
+    };
     const raw = pick(err);
     if(raw){
       for(const iface of [errIface, portalIface, factoryIface, erc20Iface]){
-        try { const e = iface.parseError(raw); return e.name + '(' + e.args.map(String).join(', ') + ')'; } catch(_){}
+        try { const e = iface.parseError(raw); return e.name + '(' + e.args.map(String).join(', ') + ')' + explain(e.args.map(String).join(', ')); } catch(_){}
       }
       return 'revert data: ' + raw.slice(0, 66) + (raw.length > 66 ? '…' : '');
     }
-    return err?.shortMessage || err?.reason || err?.message || String(err);
+    const msg = err?.shortMessage || err?.reason || err?.message || String(err);
+    return msg + explain(msg);
+  }
+  function hasRevertData(err){
+    const pick = o => {
+      if(!o) return null;
+      if(typeof o === 'string' && o.startsWith('0x') && o.length > 10) return o;
+      for(const k of ['data','originalError','info','error','cause']) if(o[k]) { const r = pick(o[k]); if(r) return r; }
+      return null;
+    };
+    return !!pick(err);
   }
 
   // ---------- 1 钱包 ----------
@@ -905,6 +921,18 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
         : '<div class="panel-err">onBeforeLaunch(链上)：<b>不通过</b> — '+esc(reason||'未提供原因')+'</div>');
       if(!success) pol.issues.push('工厂 onBeforeLaunch 拒绝：'+(reason||'未提供原因'));
     }catch(e){ lines.push('<div class="hint">onBeforeLaunch：链上未实现或调用 revert（'+esc(parseErr(e)).slice(0,120)+'）。</div>'); }
+    try{
+      const extra = $('cExtraValue').value.trim() || '0';
+      parseNum(extra, 'uint256', 0, '附加 msg.value');
+      const value = (p.quote.isNative ? p.quoteAmt : 0n) + BigInt(extra);
+      const txData = portalIface.encodeFunctionData('newTokenV6WithVault', [{...p, vaultData}]);
+      if(readProvider && walletAddr){
+        const gas = await readProvider.estimateGas({from:walletAddr, to:VAULT_PORTAL, data:txData, value});
+        lines.push('<div class="panel-note">链上模拟（estimateGas）：<b>通过</b> · 预估 Gas '+gas.toString()+'</div>');
+      }
+    }catch(e){
+      lines.push('<div class="panel-err">链上模拟（estimateGas）：<b>未通过</b> — '+esc(parseErr(e))+'</div>');
+    }
     if(pol.issues.length) lines.push('<div class="panel-err">校验问题：<br>'+pol.issues.map(x=>'• '+esc(x)).join('<br>')+'</div>');
     out.innerHTML = lines.join('');
   }
@@ -996,7 +1024,9 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
         txHtml('failed','failed：交易已上链但执行失败', '原因：<b>'+esc(reason)+'</b>', tx.hash);
       }
     }catch(e){
-      txHtml('failed','failed：未发送 / 钱包或节点拒绝', '原因：<b>'+esc(parseErr(e))+'</b>');
+      const msg = parseErr(e);
+      const onChain = hasRevertData(e) || /revert|execution reverted/i.test(msg);
+      txHtml('failed', onChain ? 'failed：链上合约拒绝（revert，交易未上链）' : 'failed：未发送 / 钱包或节点拒绝', '原因：<b>'+esc(msg)+'</b>');
     }finally{
       $('btnSubmit').disabled = !($('agreeCheck').checked && walletAddr && factoryState?.schema);
     }
