@@ -100,6 +100,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     <div class="sub">纯前端 · ethers.js v6 · 只读走公共 BSC 节点 · 写交易仅由钱包签名 · 无后端 / 无私钥 / 无钱包组 / 无捆绑</div>
   </div>
   <div class="head-links">
+    <a href="index.html">首页</a>
     <a href="https://onlydev.cc/app/tools/flap-vault-bundle/" target="_blank" rel="noopener">参考工具</a>
     <a href="https://docs.flap.sh/flap/developers/vault-developers/vault-and-vaultfactory-specification" target="_blank" rel="noopener">Vault 规范</a>
     <a href="https://bscscan.com/address/0x90497450f2a706f1951b5bdda52B4E5d16f34C06" target="_blank" rel="noopener">VaultPortal</a>
@@ -283,6 +284,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     <div style="display:flex;align-items:flex-end"><button id="btnSubmit" class="primary" style="width:100%" disabled>发送创建交易（钱包签名）</button></div>
   </div>
   <label class="chk"><input type="checkbox" id="agreeCheck" /><span>我已核对第 3 块的配置摘要，确认使用上述 VaultFactory 与参数发起交易。</span></label>
+  <label class="chk"><input type="checkbox" id="autoBackHome" checked /><span>发射成功后 5 秒自动返回首页查看代币列表（结果区可取消）</span></label>
   <div id="txOut"></div>
 </section>
 
@@ -1026,7 +1028,9 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       txHtml('pending','pending：交易已广播，等待上链确认…', '', tx.hash);
       const receipt = await tx.wait();
       if(receipt && receipt.status === 1){
-        txHtml('success','success：交易已确认（区块 '+receipt.blockNumber+'）'+(params.predicted?'<br>预测代币地址：'+esc(params.predicted):''), '', tx.hash);
+        txHtml('success','success：交易已确认（区块 '+receipt.blockNumber+'）'+(params.predicted?'<br>预测代币地址：'+esc(params.predicted):'')+'<br><a href="index.html">返回首页查看代币列表 →</a>', '', tx.hash);
+        await saveLaunchRecord({mode:'金库版', name:params.name, symbol:params.symbol, token:params.predicted||'', txHash:tx.hash, block:receipt.blockNumber, creator:walletAddr, factory:factoryState?.address||'', quote:currentQuote().symbol, meta:$('cMetaCid').value.trim()});
+        scheduleAutoBack();
       } else {
         let reason = '链上执行失败（receipt.status = 0），节点未返回 revert 原因';
         try{
@@ -1043,6 +1047,131 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       $('btnSubmit').disabled = !($('agreeCheck').checked && walletAddr && factoryState?.schema);
     }
   };
+
+
+  // ---------- 自动同步（Supabase 云端共享 + BroadcastChannel + 可选本地账本文件） ----------
+  // ===== Supabase 公共配置（三个 HTML 文件保持一致；anon key 为公开密钥，可放前端）=====
+  const CLOUD_CFG = {
+    url: '',       // 示例：https://abcdefghijkl.supabase.co
+    anonKey: ''    // 示例：eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+  };
+  const CLOUD_ON = /^https:\/\/.+/i.test(CLOUD_CFG.url) && CLOUD_CFG.anonKey.length > 20;
+  async function pushLaunchToCloud(rec){
+    const row = {tx_hash:rec.txHash, mode:rec.mode||'', name:rec.name||'', symbol:rec.symbol||'', token:rec.token||'',
+      block:rec.block||null, creator:rec.creator||'', factory:rec.factory||'', quote:rec.quote||'', meta:rec.meta||''};
+    try{
+      const r = await fetch(CLOUD_CFG.url.replace(/\/+$/,'')+'/rest/v1/flap_launches',{
+        method:'POST',
+        headers:{'apikey':CLOUD_CFG.anonKey,'Authorization':'Bearer '+CLOUD_CFG.anonKey,
+          'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates'},
+        body:JSON.stringify(row)
+      });
+      if(!r.ok) throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,120));
+      return {ok:true};
+    }catch(e){ return {ok:false, err:e.message}; }
+  }
+  function cloudTip(msg){
+    try{
+      let el = document.getElementById('cloudSyncTip');
+      if(!el){ el = document.createElement('div'); el.id='cloudSyncTip'; el.className='hint'; el.style.marginTop='6px'; $('txOut').appendChild(el); }
+      el.textContent = msg;
+    }catch(_){}
+  }
+  const LIST_KEY = 'flap_launch_history_v1';
+  const SYNC_CH = 'flap_launch_sync_v1';
+  const DB_NAME = 'flap_launch_sync_db', STORE = 'kv';
+  let _bc = null;
+  try{ _bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(SYNC_CH) : null; }catch(_){}
+  function bcSend(msg){ try{ if(_bc) _bc.postMessage(msg); }catch(_){} }
+  function idbOpen(){
+    return new Promise(resolve=>{
+      try{
+        const rq = indexedDB.open(DB_NAME, 1);
+        rq.onupgradeneeded = ()=>{ if(!rq.result.objectStoreNames.contains(STORE)) rq.result.createObjectStore(STORE); };
+        rq.onsuccess = ()=>resolve(rq.result);
+        rq.onerror = ()=>resolve(null);
+      }catch(_){ resolve(null); }
+    });
+  }
+  async function idbGet(key){
+    const db = await idbOpen(); if(!db) return null;
+    return new Promise(resolve=>{
+      try{ const g = db.transaction(STORE,'readonly').objectStore(STORE).get(key);
+        g.onsuccess = ()=>resolve(g.result||null); g.onerror = ()=>resolve(null); }
+      catch(_){ resolve(null); }
+    });
+  }
+  async function idbSet(key,val){
+    const db = await idbOpen(); if(!db) return false;
+    return new Promise(resolve=>{
+      try{ const tx = db.transaction(STORE,'readwrite'); tx.objectStore(STORE).put(val,key);
+        tx.oncomplete = ()=>resolve(true); tx.onerror = ()=>resolve(false); }
+      catch(_){ resolve(false); }
+    });
+  }
+  async function idbDel(key){
+    const db = await idbOpen(); if(!db) return false;
+    return new Promise(resolve=>{
+      try{ const tx = db.transaction(STORE,'readwrite'); tx.objectStore(STORE).delete(key);
+        tx.oncomplete = ()=>resolve(true); tx.onerror = ()=>resolve(false); }
+      catch(_){ resolve(false); }
+    });
+  }
+  async function writeSyncFile(arr){
+    const h = await idbGet('syncFile'); if(!h) return false;
+    try{ const w = await h.createWritable(); await w.write(JSON.stringify(arr.slice(0,500),null,2)); await w.close(); bcSend({type:'file'}); return true; }
+    catch(_){ return false; }
+  }
+  function mergeRecords(a,b){
+    const out=[], seen=new Set();
+    for(const r of [...a,...b]){
+      if(!r) continue;
+      const k = r.txHash ? 'tx:'+r.txHash : 'id:'+(r.id||JSON.stringify(r));
+      if(seen.has(k)) continue;
+      seen.add(k); out.push(r);
+    }
+    return out.sort((x,y)=>String(y.time||'').localeCompare(String(x.time||''))).slice(0,500);
+  }
+  function loadLaunchList(){
+    try{ const a = JSON.parse(localStorage.getItem(LIST_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+    catch(_){ return []; }
+  }
+  function saveLaunchList(arr){
+    const list = arr.slice(0,500);
+    try{ localStorage.setItem(LIST_KEY, JSON.stringify(list)); }catch(_){}
+    bcSend({type:'records'});
+    writeSyncFile(list);
+    return true;
+  }
+  async function saveLaunchRecord(rec){
+    const row = Object.assign({id:Date.now()+'_'+Math.random().toString(36).slice(2,8), time:new Date().toISOString()}, rec);
+    const arr = loadLaunchList();
+    arr.unshift(row);
+    saveLaunchList(arr);
+    if(CLOUD_ON && row.txHash){
+      cloudTip('正在同步到云端共享列表…');
+      const res = await pushLaunchToCloud(row);
+      cloudTip(res.ok ? '已同步到云端共享列表，所有人打开首页都能看到 ✓'
+        : '云端同步失败（'+res.err+'），已保留在本机记录，可在首页点「导入本机旧记录到云端」补传');
+    }
+    return row;
+  }
+  function scheduleAutoBack(){
+    if(!$('autoBackHome') || !$('autoBackHome').checked) return;
+    let left = 5;
+    const tip = document.createElement('div');
+    tip.className = 'hint'; tip.style.marginTop = '8px';
+    tip.innerHTML = '<span id="autoBackTip">5 秒后自动返回首页查看代币列表…</span> <button type="button" id="btnCancelAutoBack" style="padding:3px 8px;font-size:11px">取消</button>';
+    $('txOut').appendChild(tip);
+    const stop = ()=>{ clearInterval(timer); if(tip.parentNode) tip.parentNode.removeChild(tip); };
+    const cancelBtn = document.getElementById('btnCancelAutoBack');
+    if(cancelBtn) cancelBtn.onclick = stop;
+    const timer = setInterval(()=>{
+      left--;
+      if(left <= 0){ clearInterval(timer); location.href = 'index.html'; }
+      else { const t = document.getElementById('autoBackTip'); if(t) t.textContent = left + ' 秒后自动返回首页查看代币列表…'; }
+    }, 1000);
+  }
 
   connectWallet(false);
 })();
