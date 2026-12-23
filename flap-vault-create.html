@@ -242,6 +242,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
 
     <div class="sub-title">工厂动态配置项 <span class="badge info" id="schemaBadge">vaultDataSchema</span></div>
     <div id="dynDesc" class="hint" style="margin-bottom:10px"></div>
+    <div class="btn-row hidden" id="btnFillDefaultsRow" style="margin-bottom:8px"><button type="button" id="btnFillDefaults">按链上默认值填充（燃烧参与金库）</button><span class="hint">数值按链上实现合约的合法范围填写，仍可手动调整</span></div>
     <div id="dynFields"></div>
     <div class="btn-row" id="dynAddRow" style="margin-top:4px"><button type="button" id="btnAddRow">+ 添加一行</button></div>
 
@@ -370,7 +371,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
       return null;
     };
     const explain = msg => {
-      if(/exit \/ 出局/.test(msg)) return ' — 燃烧金库 BurnFinanceVault 的「自动出局」模式限制：本金不退，参与/领取等操作仅在满足出局条件时允许，请按链上 schema 说明检查 mode 与 exitMultipleBps（150%–500%）等参数';
+      if(/exit \/ 出局/.test(msg)) return ' — 燃烧金库初始化校验失败：mode=0（自动出局）时 exitMultipleBps 必须在 15000–50000（150%–500%，按基点填，不是百分比数字）；可点「按链上默认值填充」后重试';
       if(/auto only \/ 仅出局/.test(msg)) return ' — 燃烧金库仅允许「出局」操作（auto only / 仅出局）';
       return '';
     };
@@ -677,6 +678,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     el.className='row-card'; el.dataset.row=String(rowCount);
     el.innerHTML = '<div class="rh"><span>参数组 #'+(rowCount+1)+'</span><button type="button" class="delRow">删除</button></div>'+rowHtml(s.fields, rowCount, values);
     el.querySelector('.delRow').onclick = () => { el.remove(); refreshSummary(); };
+    el.querySelectorAll('input,select,textarea').forEach(x => { x.oninput = onConfigChange; x.onchange = onConfigChange; });
     $('dynFields').appendChild(el); rowCount++; refreshSummary();
   }
   function collectRows(){
@@ -699,6 +701,16 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     $('schemaBadge').textContent = s.isArray ? 'tuple[] 多行' : 'tuple 单行';
     $('dynFields').innerHTML = ''; rowCount = 0;
     $('dynAddRow').className = s.isArray ? 'btn-row' : 'btn-row hidden';
+    const burnKey = 'mode,exitMultipleBps,claimWeightDecayBps,burnBatchAmount,burnInterval,activeFinanceLimit,personalFinanceLimit';
+    $('btnFillDefaultsRow').className = (!s.isArray && s.fields.map(f=>f.name).join(',') === burnKey) ? 'btn-row' : 'btn-row hidden';
+    $('btnFillDefaults').onclick = () => {
+      $('dynFields').innerHTML = ''; rowCount = 0;
+      addDynRow({
+        mode:'0', exitMultipleBps:'20000', claimWeightDecayBps:'2000',
+        burnBatchAmount:'0.05', burnInterval:'30', activeFinanceLimit:'30', personalFinanceLimit:'1'
+      });
+      onConfigChange();
+    };
     addDynRow();
     $('quoteCount').textContent = '该工厂支持 '+factoryState.quotes.length+' 种';
     const sel = $('cQuote');
