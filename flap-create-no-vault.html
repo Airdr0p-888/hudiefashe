@@ -803,8 +803,8 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
   // ---------- 自动同步（Supabase 云端共享 + BroadcastChannel + 可选本地账本文件） ----------
   // ===== Supabase 公共配置（三个 HTML 文件保持一致；anon key 为公开密钥，可放前端）=====
   const CLOUD_CFG = {
-    url: '',       // 示例：https://abcdefghijkl.supabase.co
-    anonKey: ''    // 示例：eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    url: 'https://qbjbkwcclqimwzzexzwv.supabase.co',  // Supabase Project URL
+    anonKey: 'sb_publishable_7u_1tStkqzIlUAm1Qv8GHA_0T17Zzzp'  // Publishable key（公开可放前端）
   };
   const CLOUD_ON = /^https:\/\/.+/i.test(CLOUD_CFG.url) && CLOUD_CFG.anonKey.length > 20;
   async function pushLaunchToCloud(rec){
@@ -813,7 +813,7 @@ footer{color:var(--dim);font-size:11px;text-align:center;margin-top:26px}
     try{
       const r = await fetch(CLOUD_CFG.url.replace(/\/+$/,'')+'/rest/v1/flap_launches',{
         method:'POST',
-        headers:{'apikey':CLOUD_CFG.anonKey,'Authorization':'Bearer '+CLOUD_CFG.anonKey,
+        headers:{'apikey':CLOUD_CFG.anonKey,
           'Content-Type':'application/json','Prefer':'resolution=ignore-duplicates'},
         body:JSON.stringify(row)
       });
